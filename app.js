@@ -774,7 +774,6 @@ function selectAllCats() {
   paintChips();
   map?.closePopup();
   renderOsmStores();
-  fetchOsmStores();
   applyReportFilter();
   renderList();
 }
@@ -793,7 +792,6 @@ function toggleCat(cat, el) {
   paintChips();
   map?.closePopup();
   renderOsmStores();
-  fetchOsmStores();
   applyReportFilter();
   renderList();
 }
@@ -824,7 +822,16 @@ async function resolvePlace(id){
   try{return await pending;}finally{placeDetailsPending.delete(id);}
 }
 async function fetchOsmStores(){return searchGoogleStores(false);}
-async function searchGoogleStores(textSearch=false){
+const activeStoreSearches=new Map();
+function searchGoogleStores(textSearch=false){
+  if(!map)return Promise.resolve();
+  const c=map.native.getCenter();
+  const key=JSON.stringify([textSearch,document.getElementById('store-search').value.trim(),[...selectedCats].sort(),c.lat(),c.lng()]);
+  if(activeStoreSearches.has(key))return activeStoreSearches.get(key);
+  const pending=runStoreSearch(textSearch).finally(()=>activeStoreSearches.delete(key));
+  activeStoreSearches.set(key,pending);return pending;
+}
+async function runStoreSearch(textSearch=false){
   if(!map)return;
   const token=++placeSearchVersion,query=document.getElementById('store-search').value.trim();
   const cats=Array.from(selectedCats),center=map.native.getCenter();
@@ -845,13 +852,7 @@ async function searchGoogleStores(textSearch=false){
           const request=async()=>cat==='text'||cat==='hyaku'
             ?await Place.searchByText({textQuery:cat==='text'?query:'100円ショップ',fields:PLACE_FIELDS,locationBias:{center,radius:1500},maxResultCount:20,language:'ja',region:'jp'})
             :await Place.searchNearby({fields:PLACE_FIELDS,locationRestriction:{center,radius:['super','hosp'].includes(cat)?3000:1500},includedTypes:PLACE_TYPES[cat],maxResultCount:20,rankPreference:SearchNearbyRankPreference.DISTANCE});
-          let result;
-          try{result=await request();}catch(e){
-            if(token!==placeSearchVersion)return;
-            await new Promise(resolve=>setTimeout(resolve,800));
-            if(token!==placeSearchVersion)return;
-            result=await request();
-          }
+          const result=await request();
           if(token!==placeSearchVersion)return;
           results.push({cat,places:result.places||[]});completed++;
           for(const p of result.places||[]){
