@@ -72,6 +72,7 @@ function installGoogleLayer(){
         if(!old||m.options.pane!=='osmPane')candidates.set(m.options.storeKey,m);
       }
       if(candidates.size<2){this.openPopup();return;}
+      const popupOwner=this.owner;
       const box=document.createElement('div');box.style.cssText='min-width:210px;max-width:280px;max-height:280px;overflow:auto';
       const title=document.createElement('b');title.textContent='この付近の店舗を選んでください';box.append(title);
       for(const m of candidates.values()){
@@ -79,7 +80,14 @@ function installGoogleLayer(){
         btn.style.cssText='display:block;width:100%;min-height:48px;text-align:left;margin-top:8px;padding:10px;border:1px solid #ddd;border-radius:6px;background:white;color:#222;font-size:14px;white-space:normal';
         const meta=CAT_META[m.options.category];
         btn.textContent=(meta?meta.emoji+' ':'')+(m.content?.querySelector?.('b')?.textContent||'店舗')+(meta?'（'+meta.label+'）':'');
-        btn.onclick=e=>{e.stopPropagation();m.openPopup();};box.append(btn);
+        const content=m.content,position=m.position;
+        btn.onclick=e=>{e.stopPropagation();popupOwner.info.setPosition(position);popupOwner.info.setContent(content);popupOwner.info.open({map:popupOwner.native});};box.append(btn);
+        const originalAction=content?.querySelector?.('.popup-btn');
+        if(originalAction){
+          const action=document.createElement('button');action.type='button';action.className='overlap-store-action';
+          action.style.cssText='display:block;width:100%;min-height:44px;margin:4px 0 12px;padding:8px;border:1px solid #159447;border-radius:6px;background:#eef9ef;color:#176632;font-size:14px';
+          action.textContent=originalAction.textContent;action.onclick=e=>{e.stopPropagation();popupOwner.info.close();originalAction.click();};box.append(action);
+        }
       }
       this.owner.info.setPosition(this.position);this.owner.info.setContent(box);this.owner.info.open({map:this.owner.native});
     }
