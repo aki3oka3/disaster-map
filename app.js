@@ -4,6 +4,31 @@ let G, googleLoading=false, googleStarted=false, userMovedMap=false;
 function googleNotice(message){document.getElementById('google-status').textContent=message;}
 function installGoogleLayer(){
   const pos=p=>Array.isArray(p)?{lat:Number(p[0]),lng:Number(p[1])}:{lat:Number(typeof p.lat==='function'?p.lat():p.lat),lng:Number(typeof p.lng==='function'?p.lng():p.lng)};
+  let labelFrame=0;
+  const scheduleLabels=()=>{if(!labelFrame)labelFrame=requestAnimationFrame(()=>{labelFrame=0;layoutLabels();});};
+  function layoutLabels(){
+    if(!map)return;
+    const items=[...map.layers].filter(m=>m.el&&m.label);
+    items.forEach(m=>m.label.style.visibility='hidden');
+    if(map.getZoom()<16)return;
+    const area=document.getElementById('map').getBoundingClientRect();
+    const pins=items.map(m=>m.el.getBoundingClientRect());
+    const used=[];
+    const overlap=(a,b)=>a.left<b.right+3&&a.right>b.left-3&&a.top<b.bottom+3&&a.bottom>b.top-3;
+    items.sort((a,b)=>(a.options.pane==='osmPane')-(b.options.pane==='osmPane')||a.position.lat-b.position.lat||a.position.lng-b.position.lng);
+    for(const m of items){
+      for(const side of ['right','left']){
+        m.label.style.left=side==='right'?'calc(100% + 4px)':'auto';m.label.style.right=side==='left'?'calc(100% + 4px)':'auto';
+        const r=m.label.getBoundingClientRect();
+        if(r.left<area.left||r.right>area.right||r.top<area.top||r.bottom>area.bottom)continue;
+        if(used.some(b=>overlap(r,b))||pins.some(b=>overlap(r,b)))continue;
+        m.label.style.visibility='visible';used.push(r);break;
+      }
+    }
+  }
+  const labelStyle=document.createElement('style');
+  labelStyle.textContent='.google-store-name{position:absolute;top:50%;transform:translateY(-50%);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;font:600 12px/18px sans-serif;color:#202124;background:rgba(255,255,255,.94);padding:1px 4px;border-radius:3px;box-shadow:0 1px 3px #0003;pointer-events:none;visibility:hidden}';
+  document.head.append(labelStyle);
   class Bounds {
     constructor(b){this.b=b;}
     contains(p){return !!this.b&&this.b.contains(pos(p));}
@@ -15,6 +40,7 @@ function installGoogleLayer(){
       this.native=new google.maps.Map(document.getElementById(id),{center:{lat:26.591,lng:127.977},zoom:14,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,gestureHandling:'greedy',clickableIcons:false,zoomControlOptions:{position:google.maps.ControlPosition.LEFT_TOP},styles:[{featureType:'poi',stylers:[{visibility:'off'}]},{featureType:'transit',stylers:[{visibility:'off'}]}]});
       this.info=new google.maps.InfoWindow();
       this.native.addListener('dragstart',()=>userMovedMap=true);
+      this.native.addListener('idle',scheduleLabels);this.native.addListener('zoom_changed',scheduleLabels);
       new ResizeObserver(()=>this.invalidateSize()).observe(document.getElementById(id));
     }
     setView(p,z){this.native.setCenter(pos(p));this.native.setZoom(z);return this;}
@@ -38,13 +64,15 @@ function installGoogleLayer(){
       this.el=document.createElement('button');this.el.type='button';this.el.className='google-store-marker';
       this.el.innerHTML=this.options.icon?.html||'';
       this.el.setAttribute('aria-label',typeof this.content==='string'?'店舗・報告の詳細':this.content.querySelector('b')?.textContent||'店舗・報告の詳細');
+      const name=this.content?.querySelector?.('b')?.textContent;
+      if(name){this.label=document.createElement('span');this.label.className='google-store-name';this.label.textContent=name;this.el.append(this.label);this.el.title=name;}
       this.el.style.zIndex=this.options.pane==='osmPane'?'1':'10';
       this.el.onclick=e=>{e.stopPropagation();this.openPopup();};
       google.maps.OverlayView.preventMapHitsAndGesturesFrom(this.el);
       this.getPanes().overlayMouseTarget.appendChild(this.el);
     }
-    draw(){const p=this.getProjection().fromLatLngToDivPixel(new google.maps.LatLng(this.position));if(p&&this.el){this.el.style.left=p.x+'px';this.el.style.top=p.y+'px';}}
-    onRemove(){this.el?.remove();}
+    draw(){const p=this.getProjection().fromLatLngToDivPixel(new google.maps.LatLng(this.position));if(p&&this.el){this.el.style.left=p.x+'px';this.el.style.top=p.y+'px';scheduleLabels();}}
+    onRemove(){this.el?.remove();this.label=null;scheduleLabels();}
   }
   class Group {
     constructor(){this.markers=new Set();this.owner=null;}
