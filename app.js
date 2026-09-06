@@ -27,7 +27,7 @@ function installGoogleLayer(){
     }
   }
   const labelStyle=document.createElement('style');
-  labelStyle.textContent='.google-store-name{position:absolute;top:50%;transform:translateY(-50%);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;font:600 12px/18px sans-serif;color:#202124;background:rgba(255,255,255,.94);padding:1px 4px;border-radius:3px;box-shadow:0 1px 3px #0003;pointer-events:none;visibility:hidden}';
+  labelStyle.textContent='#map .gm-style-iw-ch{display:none}#map .gm-style-iw-chr{justify-content:flex-end;height:24px}#map .gm-style-iw-chr button{width:28px!important;height:24px!important;margin:0!important}#map .gm-style-iw-chr button span{margin:0 auto!important}#map .gm-style-iw-d{padding-top:0} .google-store-name{position:absolute;top:50%;transform:translateY(-50%);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;font:600 12px/18px sans-serif;color:#202124;background:rgba(255,255,255,.94);padding:1px 4px;border-radius:3px;box-shadow:0 1px 3px #0003;pointer-events:none;visibility:hidden}';
   document.head.append(labelStyle);
   class Bounds {
     constructor(b){this.b=b;}
