@@ -772,6 +772,8 @@ function selectAllCats() {
   allMode = true;
   selectedCats = new Set(ALL_CATS);
   paintChips();
+  map?.closePopup();
+  renderOsmStores();
   fetchOsmStores();
   applyReportFilter();
   renderList();
@@ -783,12 +785,14 @@ function toggleCat(cat, el) {
     selectedCats = new Set([cat]);
   } else if(selectedCats.has(cat)) {
     selectedCats.delete(cat);
-    if(selectedCats.size === 0) { allMode = true; selectedCats = new Set(ALL_CATS); }  // 全部消えたら「すべて」に戻る
+    if(selectedCats.size === 0) { allMode = false; }  // 全部消えたら「すべて」に戻る
   } else {
     selectedCats.add(cat);
     if(selectedCats.size === ALL_CATS.length) allMode = true;  // 全部選んだ＝すべて
   }
   paintChips();
+  map?.closePopup();
+  renderOsmStores();
   fetchOsmStores();
   applyReportFilter();
   renderList();
@@ -1235,3 +1239,14 @@ window.addEventListener('load',()=>{
 });
 
 
+
+// The close control shares the existing cancel behavior and never submits a report.
+{
+ const heading=document.querySelector('#panel h2');
+ if(heading&&!document.getElementById('panel-close')){
+  heading.style.cssText+=';position:relative;min-height:40px;padding-right:48px;display:flex;align-items:center';
+  const close=document.createElement('button');close.id='panel-close';close.type='button';close.textContent='×';close.setAttribute('aria-label','報告画面を閉じる');
+  close.style.cssText='position:absolute;right:0;top:0;width:40px;height:40px;border:0;border-radius:6px;background:#f3f3f3;color:#444;font-size:28px;cursor:pointer';
+  close.onclick=cancelPin;heading.append(close);
+ }
+}
