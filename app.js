@@ -756,7 +756,7 @@ function toggleCat(cat, el) {
 
 /* Googleから取得した店舗情報はこのページのメモリ内のみで利用する。 */
 const PLACE_FIELDS=['id','displayName','location','formattedAddress','types','googleMapsURI','attributions'];
-const PLACE_TYPES={conv:['convenience_store'],super:['supermarket'],drug:['pharmacy','drugstore'],hosp:['hospital'],fuel:['gas_station'],laundry:['laundry'],home:['home_improvement_store','hardware_store'],hyaku:[],oth:[]};
+const PLACE_TYPES={conv:['convenience_store'],super:['supermarket','grocery_store'],drug:['pharmacy','drugstore'],hosp:['hospital','doctor','dentist'],fuel:['gas_station'],laundry:['laundry'],home:['home_improvement_store','hardware_store'],hyaku:[],oth:[]};
 let placeSearchVersion=0,placeSearchResults=new Set(),placeDetailsPending=new Map(),reportResolutionLimit=30;
 function inferCategory(p,fallback='oth'){
   const types=p.types||[],name=p.displayName||'';
@@ -798,7 +798,7 @@ async function searchGoogleStores(textSearch=false){
         try{
           const result=cat==='text'||cat==='hyaku'
             ?await Place.searchByText({textQuery:cat==='text'?query:'100円ショップ',fields:PLACE_FIELDS,locationBias:{center,radius:1500},maxResultCount:20,language:'ja',region:'jp'})
-            :await Place.searchNearby({fields:PLACE_FIELDS,locationRestriction:{center,radius:1500},includedTypes:PLACE_TYPES[cat],maxResultCount:20,rankPreference:SearchNearbyRankPreference.DISTANCE});
+            :await Place.searchNearby({fields:PLACE_FIELDS,locationRestriction:{center,radius:['super','hosp'].includes(cat)?3000:1500},includedTypes:PLACE_TYPES[cat],maxResultCount:20,rankPreference:SearchNearbyRankPreference.DISTANCE});
           results.push({cat,places:result.places||[]});completed++;
         }catch(e){failed++;}
       }
