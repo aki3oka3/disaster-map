@@ -728,7 +728,7 @@ function toggleCat(cat, el) {
 
 /* Googleから取得した店舗情報はこのページのメモリ内のみで利用する。 */
 const PLACE_FIELDS=['id','displayName','location','formattedAddress','types','googleMapsURI','attributions'];
-const PLACE_TYPES={conv:['convenience_store'],super:['supermarket'],drug:['pharmacy','drugstore'],hosp:['hospital'],fuel:['gas_station'],laundry:['laundry'],home:['home_improvement_store','hardware_store'],hyaku:[],oth:['store']};
+const PLACE_TYPES={conv:['convenience_store'],super:['supermarket'],drug:['pharmacy','drugstore'],hosp:['hospital'],fuel:['gas_station'],laundry:['laundry'],home:['home_improvement_store','hardware_store'],hyaku:[],oth:[]};
 let placeSearchVersion=0,placeSearchResults=new Set(),placeDetailsPending=new Map(),reportResolutionLimit=30;
 function inferCategory(p,fallback='oth'){
   const types=p.types||[],name=p.displayName||'';
@@ -759,20 +759,39 @@ async function searchGoogleStores(textSearch=false){
   if(textSearch&&!query){showToast('店舗名を入力してください');return;}
   osmSetHint('Googleの店舗情報を検索中…');
   try{
-    const {Place,SearchNearbyRankPreference}=await google.maps.importLibrary('places');let result;
+    const {Place,SearchNearbyRankPreference}=await google.maps.importLibrary('places');
+    const results=[];let failed=0,completed=0;
     if(token!==placeSearchVersion)return;
-    if(textSearch||(cats.length===1&&cats[0]==='hyaku')){
-      result=await Place.searchByText({textQuery:textSearch?query:'100円ショップ',fields:PLACE_FIELDS,locationBias:{center,radius:3000},maxResultCount:20,language:'ja',region:'jp'});
-    }else{
-      const includedTypes=[...new Set(cats.flatMap(k=>PLACE_TYPES[k]||[]))];
-      result=await Place.searchNearby({fields:PLACE_FIELDS,locationRestriction:{center,radius:1500},includedTypes,maxResultCount:20,rankPreference:SearchNearbyRankPreference.DISTANCE});
+    const jobs=textSearch?['text']:cats.filter(k=>k!=='oth');
+    let next=0;
+    await Promise.all(Array.from({length:Math.min(3,jobs.length)},async()=>{
+      while(next<jobs.length&&token===placeSearchVersion){
+        const cat=jobs[next++];
+        try{
+          const result=cat==='text'||cat==='hyaku'
+            ?await Place.searchByText({textQuery:cat==='text'?query:'100円ショップ',fields:PLACE_FIELDS,locationBias:{center,radius:1500},maxResultCount:20,language:'ja',region:'jp'})
+            :await Place.searchNearby({fields:PLACE_FIELDS,locationRestriction:{center,radius:1500},includedTypes:PLACE_TYPES[cat],maxResultCount:20,rankPreference:SearchNearbyRankPreference.DISTANCE});
+          results.push({cat,places:result.places||[]});completed++;
+        }catch(e){failed++;}
+      }
+    }));
+    if(token!==placeSearchVersion)return;
+    if(jobs.length&&!completed)throw new Error('All searches failed');
+    const ids=new Set();
+    // Failed categories retain their previous results; successful categories are refreshed.
+    if(failed)for(const id of placeSearchResults){if(!results.some(r=>r.cat===osmStores[id]?.cat))ids.add(id);}
+    for(const result of results)for(const p of result.places){
+      if(!textSearch&&inferCategory(p)==='oth')continue;
+      if(result.cat==='hyaku'&&inferCategory(p)!=='hyaku')continue;
+      const s=rememberPlace(p);if(s)ids.add(s.id);
     }
-    if(token!==placeSearchVersion)return;
-    placeSearchResults=new Set();
-    for(const p of result.places||[]){const s=rememberPlace(p,cats.length===1?cats[0]:'oth');if(s)placeSearchResults.add(s.id);}
+    // Other stores added through name searches remain available when selecting Other.
+    if(cats.includes('oth'))for(const id of placeSearchResults)if(osmStores[id]?.cat==='oth')ids.add(id);
+    placeSearchResults=ids;
     if(textSearch){selectedCats=new Set(ALL_CATS);allMode=true;paintChips();renderGoogleResults();}
     renderOsmStores();redrawReports();
-    osmSetHint('Google検索 '+placeSearchResults.size+'件（1回最大20件・全店網羅ではありません）。移動後は「この周辺を検索」');
+    osmSetHint(!jobs.length?'「その他」は店舗名検索・手動投稿で追加できます。':
+      'Google検索 '+placeSearchResults.size+'件（カテゴリ別に取得・全店網羅ではありません）'+(failed?'。一部のカテゴリで検索に失敗しました。再検索してください。':'。移動後は「この周辺を検索」'));
   }catch(e){if(token===placeSearchVersion)osmSetHint('店舗検索に失敗しました。Places API (New)・キーの設定・通信を確認してください。既存の表示は残しています。');}
 }
 function renderGoogleResults(){
