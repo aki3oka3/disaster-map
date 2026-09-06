@@ -376,19 +376,28 @@ function showToast(msg) {
 }
 
 // ── 現在地 ──
-function locateMe(automatic=false) {
-  if(!map){showToast("先に地図を開いてください");return;}
-  if(!navigator.geolocation) { showToast('位置情報が使えません'); return; }
-  navigator.geolocation.getCurrentPosition(function(pos) {
-    const lat = pos.coords.latitude, lng = pos.coords.longitude;
-    if(!automatic || (!userMovedMap && !document.body.classList.contains("reporting"))){map.setView([lat, lng], 16, {animate: true});fetchOsmStores();}
-    if(window._locateMarker) map.removeLayer(window._locateMarker);
-    const icon = G.divIcon({
-      html: '<div style="width:16px;height:16px;border-radius:50%;background:#4285f4;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)"></div>',
-      className: '', iconAnchor:[8,8]
-    });
-    window._locateMarker = G.marker([lat, lng], {icon}).addTo(map).bindPopup('🔵 現在地',{minWidth:0,closeButton:false,className:'loc-pop'}).openPopup();
-  }, function(e) { const message=({1:'位置情報の利用が拒否されています',2:'現在地を特定できません',3:'現在地取得がタイムアウトしました'})[e.code]||'現在地を取得できません'; googleNotice(message+'。地図を動かして店舗を選び、報告できます。'); }, {enableHighAccuracy:true,timeout:10000,maximumAge:30000});
+let locationRequest=0;
+function locateMe(automatic=false){
+  if(!map)return;
+  const request=++locationRequest;
+  const fallback=message=>{
+    if(request!==locationRequest)return;
+    googleNotice(message+'。地図を動かして店舗を検索できます。');
+    if(automatic&&placeSearchVersion===0)fetchOsmStores();
+  };
+  if(!navigator.geolocation){fallback('位置情報が使えません');return;}
+  googleNotice('現在地を確認中…');
+  navigator.geolocation.getCurrentPosition(result=>{
+    if(request!==locationRequest)return;
+    const lat=result.coords.latitude,lng=result.coords.longitude;
+    if(!automatic||(!userMovedMap&&!document.body.classList.contains('reporting'))){
+      map.setView([lat,lng],16);fetchOsmStores();
+    }else if(placeSearchVersion===0)fetchOsmStores();
+    if(window._locateMarker)map.removeLayer(window._locateMarker);
+    const icon=G.divIcon({html:'<div style="width:16px;height:16px;border-radius:50%;background:#4285f4;border:3px solid white"></div>'});
+    window._locateMarker=G.marker([lat,lng],{icon}).addTo(map).bindPopup('🔵 現在地');
+    googleNotice('現在地を取得しました。青い点が現在地です。');
+  },e=>fallback(({1:'位置情報の利用が拒否されています',2:'現在地を特定できません',3:'現在地取得がタイムアウトしました'})[e.code]||'現在地を取得できません'),{enableHighAccuracy:true,timeout:10000,maximumAge:30000});
 }
 
 // ── キャンセル ──
@@ -737,7 +746,7 @@ function osmCategorize(t) {
 
 function osmSetHint(msg) {
   const el = document.getElementById('osm-hint');
-  if(el) el.textContent = msg;
+  if(el) el.textContent = searchStatus || msg;
 }
 
 // カテゴリチップのON/OFF
@@ -785,10 +794,11 @@ function toggleCat(cat, el) {
   renderList();
 }
 
+function searchHint(message){searchStatus=message;osmSetHint(message);}
 /* Googleから取得した店舗情報はこのページのメモリ内のみで利用する。 */
 const PLACE_FIELDS=['id','displayName','location','formattedAddress','types','googleMapsURI','attributions'];
 const PLACE_TYPES={conv:['convenience_store'],super:['supermarket','grocery_store'],drug:['pharmacy','drugstore'],hosp:['hospital','doctor','dentist'],fuel:['gas_station'],laundry:['laundry'],home:['home_improvement_store','hardware_store'],hyaku:[],oth:[]};
-let placeSearchVersion=0,placeSearchResults=new Set(),placeDetailsPending=new Map(),reportResolutionLimit=30;
+let searchStatus="",placeSearchVersion=0,placeSearchResults=new Set(),placeDetailsPending=new Map(),reportResolutionLimit=30;
 function inferCategory(p,fallback='oth'){
   const types=p.types||[],name=p.displayName||'';
   if(/ダイソー|セリア|キャンドゥ|100円|100均/.test(name))return 'hyaku';
@@ -816,21 +826,38 @@ async function searchGoogleStores(textSearch=false){
   const cats=Array.from(selectedCats),center=map.native.getCenter();
   if(!cats.length)return;
   if(textSearch&&!query){showToast('店舗名を入力してください');return;}
-  osmSetHint('Googleの店舗情報を検索中…');
+  searchHint('Googleの店舗情報を検索中…');
   try{
     const {Place,SearchNearbyRankPreference}=await google.maps.importLibrary('places');
     const results=[];let failed=0,completed=0;
     if(token!==placeSearchVersion)return;
     const jobs=textSearch?['text']:cats.filter(k=>k!=='oth');
+    const incremental=new Set();
     let next=0;
     await Promise.all(Array.from({length:Math.min(3,jobs.length)},async()=>{
       while(next<jobs.length&&token===placeSearchVersion){
         const cat=jobs[next++];
         try{
-          const result=cat==='text'||cat==='hyaku'
+          const request=async()=>cat==='text'||cat==='hyaku'
             ?await Place.searchByText({textQuery:cat==='text'?query:'100円ショップ',fields:PLACE_FIELDS,locationBias:{center,radius:1500},maxResultCount:20,language:'ja',region:'jp'})
             :await Place.searchNearby({fields:PLACE_FIELDS,locationRestriction:{center,radius:['super','hosp'].includes(cat)?3000:1500},includedTypes:PLACE_TYPES[cat],maxResultCount:20,rankPreference:SearchNearbyRankPreference.DISTANCE});
+          let result;
+          try{result=await request();}catch(e){
+            if(token!==placeSearchVersion)return;
+            await new Promise(resolve=>setTimeout(resolve,800));
+            if(token!==placeSearchVersion)return;
+            result=await request();
+          }
+          if(token!==placeSearchVersion)return;
           results.push({cat,places:result.places||[]});completed++;
+          for(const p of result.places||[]){
+            if(!textSearch&&(inferCategory(p)==='oth'||(cat==='hyaku'&&inferCategory(p)!=='hyaku')))continue;
+            const store=rememberPlace(p);if(store)incremental.add(store.id);
+          }
+          for(const id of incremental)placeSearchResults.add(id);
+          if(textSearch){selectedCats=new Set(ALL_CATS);allMode=true;paintChips();}
+          renderOsmStores();
+          searchHint('店舗を読み込み中… '+completed+'/'+jobs.length+'カテゴリ（取得 '+incremental.size+'件）');
         }catch(e){failed++;}
       }
     }));
@@ -849,9 +876,9 @@ async function searchGoogleStores(textSearch=false){
     placeSearchResults=ids;
     if(textSearch){selectedCats=new Set(ALL_CATS);allMode=true;paintChips();renderGoogleResults();}
     renderOsmStores();redrawReports();
-    osmSetHint(!jobs.length?'「その他」は店舗名検索・手動投稿で追加できます。':
+    searchHint(!jobs.length?'「その他」は店舗名検索・手動投稿で追加できます。':
       'Google検索 '+placeSearchResults.size+'件（カテゴリ別に取得・全店網羅ではありません）'+(failed?'。一部のカテゴリで検索に失敗しました。再検索してください。':'。移動後は「この周辺を検索」'));
-  }catch(e){if(token===placeSearchVersion)osmSetHint('店舗検索に失敗しました。Places API (New)・キーの設定・通信を確認してください。既存の表示は残しています。');}
+  }catch(e){if(token===placeSearchVersion)searchHint('店舗検索に失敗しました。Places API (New)・キーの設定・通信を確認してください。既存の表示は残しています。');}
 }
 function renderGoogleResults(){
   const box=document.getElementById('search-results');box.replaceChildren();
@@ -875,6 +902,7 @@ function addPlaceAttribution(div,s){
   if(/^https:\/\//.test(s.url||'')){const a=document.createElement('a');a.href=s.url;a.target='_blank';a.rel='noopener';a.textContent='Googleマップで店舗情報を確認';div.append(a);}
   for(const at of s.attributions||[]){const a=document.createElement('a');a.textContent=at.provider||'';if(/^https:\/\//.test(at.providerURI||''))a.href=at.providerURI;a.target='_blank';a.rel='noopener';div.append(document.createElement('br'),a);}
 }
+
 
 // 蓄積済みの店舗から、選択カテゴリ×表示範囲のものだけ描画
 function renderOsmStores() {
@@ -1156,7 +1184,7 @@ function startDisasterMap() {
   paintChips();
   // 地図の大きさが確定してから取得（直後だと範囲がほぼ点になり0件になるため）
   map.invalidateSize();
-  setTimeout(fetchOsmStores, 700);
+  locateMe(true);
 
   // 地図タップでピン
   map.on('click', function(e) {
