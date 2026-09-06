@@ -60,6 +60,29 @@ function installGoogleLayer(){
     getLatLng(){return {...this.position};}
     bindPopup(content){this.content=content;return this;}
     openPopup(){if(this.owner){this.owner.info.setPosition(this.position);this.owner.info.setContent(this.content);this.owner.info.open({map:this.owner.native});}return this;}
+    chooseStore(){
+      if(!this.owner||!this.options.storeKey){this.openPopup();return;}
+      const r=this.el.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
+      const candidates=new Map();
+      for(const m of this.owner.layers){
+        if(!m.el||!m.options.storeKey)continue;
+        const b=m.el.getBoundingClientRect();
+        if(Math.hypot((b.left+b.right)/2-x,(b.top+b.bottom)/2-y)>32)continue;
+        const old=candidates.get(m.options.storeKey);
+        if(!old||m.options.pane!=='osmPane')candidates.set(m.options.storeKey,m);
+      }
+      if(candidates.size<2){this.openPopup();return;}
+      const box=document.createElement('div');box.style.cssText='min-width:210px;max-width:280px;max-height:280px;overflow:auto';
+      const title=document.createElement('b');title.textContent='この付近の店舗を選んでください';box.append(title);
+      for(const m of candidates.values()){
+        const btn=document.createElement('button');btn.type='button';btn.className='overlap-store-choice';
+        btn.style.cssText='display:block;width:100%;min-height:48px;text-align:left;margin-top:8px;padding:10px;border:1px solid #ddd;border-radius:6px;background:white;color:#222;font-size:14px;white-space:normal';
+        const meta=CAT_META[m.options.category];
+        btn.textContent=(meta?meta.emoji+' ':'')+(m.content?.querySelector?.('b')?.textContent||'店舗')+(meta?'（'+meta.label+'）':'');
+        btn.onclick=e=>{e.stopPropagation();m.openPopup();};box.append(btn);
+      }
+      this.owner.info.setPosition(this.position);this.owner.info.setContent(box);this.owner.info.open({map:this.owner.native});
+    }
     onAdd(){
       this.el=document.createElement('button');this.el.type='button';this.el.className='google-store-marker';
       this.el.innerHTML=this.options.icon?.html||'';
@@ -67,7 +90,7 @@ function installGoogleLayer(){
       const name=this.content?.querySelector?.('b')?.textContent;
       if(name){this.label=document.createElement('span');this.label.className='google-store-name';this.label.textContent=name;this.el.append(this.label);this.el.title=name;}
       this.el.style.zIndex=this.options.pane==='osmPane'?'1':'10';
-      this.el.onclick=e=>{e.stopPropagation();this.openPopup();};
+      this.el.onclick=e=>{e.stopPropagation();this.chooseStore();};
       google.maps.OverlayView.preventMapHitsAndGesturesFrom(this.el);
       this.getPanes().overlayMouseTarget.appendChild(this.el);
     }
@@ -540,7 +563,7 @@ function createMarker(d) {
     html: '<div style="width:16px;height:16px;border-radius:50%;background:'+getMarkerColor(st)+';border:2px solid white;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>',
     className: '', iconAnchor:[10,10], popupAnchor:[0,-10]
   });
-  const m = G.marker([parseFloat(d.lat), parseFloat(d.lng)], {icon});
+  const m = G.marker([parseFloat(d.lat), parseFloat(d.lng)], {icon, storeKey:d.placeId||d.id, category:d.category});
   m._reportCat = (d.category || '').trim(); // Sheetのカテゴリ列（無ければ空＝常に表示）
   const div = document.createElement('div');
   div.innerHTML =
@@ -863,7 +886,7 @@ function renderOsmStores() {
       ? '<div style="width:14px;height:14px;border-radius:50%;background:'+getMarkerColor(chain.status)+';border:3px solid '+color+';box-shadow:0 2px 5px rgba(0,0,0,.45);"></div>'
       : '<div style="width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid '+color+';box-shadow:0 2px 5px rgba(0,0,0,.4);"></div>';
     const icon = G.divIcon({ html: iconHtml, className:'', iconAnchor:[10,10], popupAnchor:[0,-10] });
-    const m = G.marker([s.lat, s.lng], { icon, pane:'osmPane' });
+    const m = G.marker([s.lat, s.lng], { icon, pane:'osmPane', storeKey:s.id, category:s.cat });
     const div = document.createElement('div');
     div.innerHTML = '<b style="font-size:13px;">'+esc(resolveOsmName(s))+'</b><br>'
       + '<span style="font-size:11px;color:#777;">'+CAT_META[s.cat].emoji+' '+CAT_META[s.cat].label
